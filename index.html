@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#F4EEE3">
+<title>A basket of skills</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<style>
+#lock{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:#F4EEE3;color:#1E2A1F;
+  font:400 16px/1.5 'Instrument Sans',ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;margin:0}
+#lock *{box-sizing:border-box;margin:0;padding:0}
+#lock .card{width:min(420px,100%);text-align:center}
+#lock svg{width:64px;height:64px;display:block;margin:0 auto 18px;animation:bob 2.4s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-5px) rotate(-3deg)}}
+#lock h1{font:800 clamp(34px,8vw,46px)/1 'Bricolage Grotesque',ui-sans-serif,system-ui,sans-serif;letter-spacing:-.02em}
+#lock p.sub{color:#4B5A4C;margin:12px auto 26px;max-width:34ch}
+#lock label{display:block;font:600 12px/1 'Instrument Sans',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#2F7A43;margin-bottom:10px}
+#lock .row{display:flex;gap:8px}
+#lock input{flex:1;min-width:0;font:500 17px/1 'Instrument Sans',sans-serif;padding:14px 16px;border-radius:12px;border:1.5px solid rgba(30,42,31,.25);
+  background:#FFFDF9;color:#1E2A1F;outline:none;transition:border-color .2s,box-shadow .2s}
+#lock input:focus{border-color:#2F7A43;box-shadow:0 0 0 4px rgba(47,122,67,.15)}
+#lock button{font:700 15px/1 'Instrument Sans',sans-serif;padding:0 20px;border:0;border-radius:12px;background:#1E2A1F;color:#fff;cursor:pointer;min-width:96px}
+#lock button:disabled{opacity:.6;cursor:progress}
+#lock #msg{min-height:22px;margin-top:12px;font-size:14px;color:#B3402A}
+#lock .note{margin-top:28px;font-size:12px;color:#7A857A}
+</style>
+</head>
+<body style="margin:0;background:#F4EEE3">
+<div id="app">
+  <main id="lock">
+    <div class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 10 11 4.6M15.8 10 13 4.6" stroke="#6B4A2A" stroke-width="1.5" stroke-linecap="round"/><circle cx="9.5" cy="9" r="2.2" fill="#D2382F"/><circle cx="14" cy="8.6" r="2" fill="#F08A24"/><path d="M3.8 10h16.4l-1.7 8.4a2 2 0 0 1-2 1.6H7.5a2 2 0 0 1-2-1.6z" fill="#B98552"/><path d="M5 13.6h14M5.7 16.8h12.6" stroke="#8C6136" stroke-width="1"/></svg>
+      <h1>A basket of skills</h1>
+      <p class="sub">A small portfolio, freshly packed. Please enter the password from the e-mail that came with this link.</p>
+      <form id="f" autocomplete="off">
+        <label for="pw">Password</label>
+        <div class="row"><input id="pw" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required><button id="go" type="submit">Open</button></div>
+        <p id="msg" role="alert"></p>
+      </form>
+      <p class="note">No cookies, no tracking.</p>
+    </div>
+  </main>
+</div>
+<script src="assets/js/gsap.min.js"></script>
+<script src="assets/js/ScrollTrigger.min.js"></script>
+<script>
+(() => {
+'use strict';
+const SALT = '4o0qHcLQHm7H+Ket0/6qTA==', ITER = 600000, KEY = 'basket-key';
+const te = new TextEncoder(), td = new TextDecoder();
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const b64e = u => btoa(String.fromCharCode.apply(null, Array.from(u)));
+const $ = id => document.getElementById(id);
+
+async function derive(pw) {
+  const base = await crypto.subtle.importKey('raw', te.encode(pw.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: b64d(SALT), iterations: ITER, hash: 'SHA-256' }, base, 256));
+}
+async function fetchBin(name) {
+  const r = await fetch('d/' + name + '.bin', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('missing file');
+  return r.arrayBuffer();
+}
+async function dec(key, buf) {
+  const u = new Uint8Array(buf);
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, key, u.subarray(12));
+}
+async function open(raw) {
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+  const man = JSON.parse(td.decode(await dec(key, await fetchBin('m'))));   // falsches Passwort -> Fehler
+  const cache = new Map();
+  window.__asset = p => {
+    if (!cache.has(p)) {
+      const e = man.files[p];
+      cache.set(p, e ? fetchBin(e.h).then(b => dec(key, b)).then(pl => URL.createObjectURL(new Blob([pl], { type: e.t })))
+                     : Promise.reject(new Error('unknown asset ' + p)));
+    }
+    return cache.get(p);
+  };
+  return JSON.parse(td.decode(await dec(key, await fetchBin(man.app))));
+}
+function mount(app) {
+  document.title = app.title;
+  const st = document.createElement('style'); st.textContent = app.css; document.head.appendChild(st);
+  $('app').innerHTML = app.html;
+  document.body.removeAttribute('style');
+  const sc = document.createElement('script'); sc.textContent = app.js; document.body.appendChild(sc);
+}
+function store(raw) { try { sessionStorage.setItem(KEY, b64e(raw)); } catch (e) { /* privater Modus */ } }
+function stored() { try { const s = sessionStorage.getItem(KEY); return s ? b64d(s) : null; } catch (e) { return null; } }
+function forget() { try { sessionStorage.removeItem(KEY); } catch (e) { /* egal */ } }
+
+if (location.protocol === 'file:') {   // als Datei geoeffnet: Browser sperrt das Nachladen, Passwort waere nie pruefbar
+  $('msg').textContent = 'This page only opens via its web link, not as a file on your computer.';
+  $('go').disabled = true;
+  return;
+}
+if (!window.crypto || !crypto.subtle) {
+  $('msg').textContent = 'Please open this page over https in an up-to-date browser.';
+  $('go').disabled = true;
+  return;
+}
+const saved = stored();
+if (saved) open(saved).then(mount).catch(forget);
+
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pw = $('pw').value.trim();
+  if (!pw) return;
+  $('go').disabled = true; $('go').textContent = 'Opening …'; $('msg').textContent = '';
+  try {
+    const raw = await derive(pw);
+    const app = await open(raw);
+    store(raw);
+    mount(app);
+  } catch (err) {
+    // nur ein Entschluesselungsfehler (AES-GCM: OperationError) heisst falsches Passwort; alles andere ist ein Ladefehler
+    $('msg').textContent = err && err.name === 'OperationError'
+      ? 'That password does not fit this basket. Please check the e-mail and try again.'
+      : 'Something did not load. Please reload the page and try again.';
+    $('go').disabled = false; $('go').textContent = 'Open';
+    $('pw').select();
+  }
+});
+$('pw').focus();
+})();
+</script>
+</body>
+</html>
